@@ -22,6 +22,7 @@
 #include "generate/gioop.h"
 #include "replay/rioop.h"
 #include "replay/replay.h"
+#include "replay/rstats.h"
 #include "utils/utils.h"
 
 void utests_run()
@@ -49,6 +50,9 @@ void utests_run()
 
     fprintf(stderr, "Running replay_test()\n");
     replay_test();
+
+    fprintf(stderr, "Running rstats_test()\n");
+    rstats_test();
 
     //fprintf(stderr, "Running amap_test()\n");
     //amap_test();

@@ -69,9 +69,11 @@ void rstats_start(rstats_s* s)
 void rstats_stop(rstats_s* s)
 {
     gettimeofday(&s->end_time, NULL);
-    s->duration= ((s->end_time.tv_sec - s->start_time.tv_sec) * 1000
-                  + (s->end_time.tv_usec - s->start_time.tv_usec) / 1000) / 1000;
-
+    // Divide by a floating point number: An integer division would drop the
+    // fractional seconds and rstats_print() would report a too high ioops/s
+    // rate, or none at all if the replay took less than a second.
+    s->duration = (s->end_time.tv_sec - s->start_time.tv_sec)
+                  + (s->end_time.tv_usec - s->start_time.tv_usec) / 1000000.;
 }
 
 void rstats_add_from_worker(rstats_s* s, rworker_stats_s* w)
@@ -104,4 +106,60 @@ void rstats_print(rstats_s* s)
         fprintf(s->stats_fd, "\tAverage ioops/s: %.2f\n", s->ioops/s->duration);
     fprintf(s->stats_fd, "\tTime ahead: %lds\n", s->time_ahead/1000);
     fprintf(s->stats_fd, "\tTotal time: %.2fs\n", s->duration);
+}
+
+/**
+ * @brief Prints the stats and reads back the reported total time and rate
+ *
+ * @param s The stats object
+ * @param total The reported total time, -1 if there is none
+ * @param rate The reported average ioops/s, -1 if there is none
+ */
+static void _rstats_test_report(rstats_s *s, double *total, double *rate)
+{
+    s->stats_fd = tmpfile();
+    assert(s->stats_fd != NULL);
+    rstats_print(s);
+    rewind(s->stats_fd);
+
+    char line[128];
+    *total = *rate = -1;
+    while (fgets(line, sizeof(line), s->stats_fd)) {
+        sscanf(line, " Total time: %lf", total);
+        sscanf(line, " Average ioops/s: %lf", rate);
+    }
+}
+
+void rstats_test(void)
+{
+    options_s opts = {.name = "rstats_test"};
+    double total, rate;
+
+    // Pretend that the replays were started 1.5s, 250ms and 500us ago
+    const struct timeval runs[] = {{1, 500000}, {0, 250000}, {0, 500}};
+    for (int i = 0; i < 3; ++i) {
+        rstats_s *s = rstats_new(&opts);
+        s->ioops = 150;
+        rstats_start(s);
+        timersub(&s->start_time, &runs[i], &s->start_time);
+        rstats_stop(s);
+        _rstats_test_report(s, &total, &rate);
+
+        // Compare with the recorded time stamps and not with runs[i], as a
+        // busy machine may delay rstats_stop().
+        struct timeval tv;
+        timersub(&s->end_time, &s->start_time, &tv);
+        const double elapsed = tv.tv_sec + tv.tv_usec / 1000000.;
+        assert(Abs(total - elapsed) < 0.01);
+        assert(Abs(rate - s->ioops / elapsed) < 0.01);
+        rstats_destroy(s);
+    }
+
+    // Without any elapsed time there must be no rate (division by zero)
+    rstats_s *s = rstats_new(&opts);
+    s->ioops = 150;
+    _rstats_test_report(s, &total, &rate);
+    assert(total == 0);
+    assert(rate == -1);
+    rstats_destroy(s);
 }

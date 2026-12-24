@@ -35,7 +35,7 @@
 typedef struct rstats_s_ {
     double loadavg_high; /**< Highest load average */
     long ioops; /**< Total amount if io operations */
-    double duration; /**< Duration of the test */
+    double duration; /**< Duration of the test in (fractional) seconds */
     long time_ahead; /**< Time ahead of the original speed */
     struct timeval start_time; /**< Start time of the test */
     struct timeval end_time; /**< End time of the test */
@@ -113,5 +113,10 @@ void rstats_print(rstats_s* s);
  * @param w The worker stats object
  */
 void rstats_add_from_worker(rstats_s* s, rworker_stats_s* w);
+
+/**
+ * @brief Unit tests the reported duration and rate
+ */
+void rstats_test(void);
 
 #endif
